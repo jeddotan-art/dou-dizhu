@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dou dizhu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Play fight the landlord with two friends.">
+<meta name="theme-color" content="#185646">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dou dizhu">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/icon-180.png">
+<link rel="icon" type="image/svg+xml" href="/static/icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/static/icons/icon-192.png">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<noscript>This game needs JavaScript.</noscript>
+
+<main id="home" class="page" hidden>
+  <div class="page-in home-in">
+    <header class="hero">
+      <div class="fan" id="heroFan" aria-hidden="true"></div>
+      <h1>Dou dizhu <span lang="zh-Hans">斗地主</span></h1>
+      <p>One landlord against two farmers. First to run out of cards wins.</p>
+    </header>
+    <div class="label">
+      <button type="button" class="btn line wide" id="resumeBtn" hidden></button>
+      <form id="homeForm" autocomplete="off">
+        <label for="nameIn">Your name</label>
+        <input id="nameIn" maxlength="16" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+        <div class="home-split">
+          <div>
+            <label for="codeIn">Room code</label>
+            <div class="join-row">
+              <input id="codeIn" class="code-in" maxlength="5" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+              <button type="submit" class="btn line" id="joinBtn">Join game</button>
+            </div>
+          </div>
+          <p class="or" id="orText">or</p>
+          <button type="button" class="btn main wide" id="createBtn">Create a game</button>
+        </div>
+      </form>
+      <p class="status" id="homeStatus" role="status"></p>
+    </div>
+    <button type="button" class="btn ghost" data-open="rules">How to play</button>
+  </div>
+</main>
+
+<main id="lobby" class="page" hidden>
+  <div class="page-in lobby-in">
+    <header class="lobby-top">
+      <button type="button" class="btn ghost" data-leave>Leave</button>
+      <button type="button" class="btn ghost" data-open="rules">Rules</button>
+      <button type="button" class="btn ghost" data-open="chat">Chat<span class="badge" data-unread hidden></span></button>
+    </header>
+    <section class="label ticket">
+      <h1 class="ticket-h">Room code</h1>
+      <p class="code" id="lobbyCode"></p>
+      <button type="button" class="btn line wide" data-share>Share invite link</button>
+    </section>
+    <section class="label">
+      <h2>Players</h2>
+      <ul class="seats" id="seats"></ul>
+      <button type="button" class="btn main wide" id="startBtn">Start game</button>
+      <p class="note" id="startNote" role="status"></p>
+    </section>
+    <section class="label">
+      <h2>Table options</h2>
+      <p class="note" id="optNote"></p>
+      <div class="opts" data-options></div>
+    </section>
+  </div>
+</main>
+
+<main id="table" hidden>
+  <h1 class="sr">Card table</h1>
+  <header class="bar">
+    <button type="button" class="icon-btn" data-open="menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="bar-mid">
+      <div class="bottom" id="bottom" role="img"></div>
+      <div class="stake" id="stake"></div>
+    </div>
+    <button type="button" class="icon-btn" data-open="chat" aria-label="Chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-5 4v-4H4z"/></svg><span class="badge" data-unread hidden></span></button>
+  </header>
+  <section class="opp left" id="oppL"></section>
+  <section class="opp right" id="oppR"></section>
+  <div class="zone left" id="zoneL"></div>
+  <div class="zone right" id="zoneR"></div>
+  <div class="zone me" id="zoneM"></div>
+  <div class="mebar" id="mebar"></div>
+  <div class="actions" id="actions" role="group" aria-label="Your move"></div>
+  <div class="hand" id="hand" role="group" aria-label="Your hand"></div>
+  <div class="banner" id="banner" aria-hidden="true" hidden></div>
+  <section class="result" id="result" aria-labelledby="resTitle" hidden></section>
+</main>
+
+<dialog id="menu" aria-labelledby="menuH">
+  <div class="sheet-h"><h2 id="menuH">Menu</h2><button type="button" class="btn ghost" data-close>Close</button></div>
+  <div class="sheet-b stack">
+    <p>Room code <strong class="code-sm" id="menuCode"></strong></p>
+    <p class="note">A friend can use this code to take over a bot's seat.</p>
+    <button type="button" class="btn line wide" data-share>Share invite link</button>
+    <button type="button" class="btn line wide" data-open="rules">Rules</button>
+    <button type="button" class="btn danger wide" data-leave>Leave game</button>
+  </div>
+</dialog>
+
+<dialog id="options" aria-labelledby="optH">
+  <div class="sheet-h"><h2 id="optH">Table options</h2><button type="button" class="btn ghost" data-close>Close</button></div>
+  <div class="sheet-b"><p class="note">Changes apply from the next round.</p><div class="opts" data-options></div></div>
+</dialog>
+
+<dialog id="leave" class="small" aria-labelledby="leaveH">
+  <div class="sheet-b stack">
+    <h2 id="leaveH">Leave this game?</h2>
+    <p id="leaveText"></p>
+    <button type="button" class="btn danger wide" id="leaveYes">Leave game</button>
+    <button type="button" class="btn line wide" data-close>Stay</button>
+  </div>
+</dialog>
+
+<dialog id="chat" aria-labelledby="chatH">
+  <div class="sheet-h"><h2 id="chatH">Chat</h2><button type="button" class="btn ghost" data-close>Close</button></div>
+  <ul class="log" id="chatLog" aria-live="polite"></ul>
+  <div class="quick" id="quick"></div>
+  <form class="chat-form" id="chatForm" autocomplete="off">
+    <input id="chatIn" maxlength="120" aria-label="Message" enterkeyhint="send">
+    <button type="submit" class="btn main">Send</button>
+  </form>
+</dialog>
+
+<dialog id="rules" aria-labelledby="rulesH">
+  <div class="sheet-h"><h2 id="rulesH">Rules</h2><button type="button" class="btn ghost" data-close>Close</button></div>
+  <div class="sheet-b rules" id="rulesBody"></div>
+</dialog>
+
+<dialog id="elsewhere" class="small" aria-labelledby="elseH">
+  <div class="sheet-b stack">
+    <h2 id="elseH">Game open in another tab</h2>
+    <p>Your seat is being used in another tab or window.</p>
+    <button type="button" class="btn main wide" id="useHere">Play here</button>
+  </div>
+</dialog>
+
+<div class="offline" id="offline" role="status" hidden>Reconnecting…</div>
+<div class="toasts" id="toasts" role="alert"></div>
+<div class="sr" id="live" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
