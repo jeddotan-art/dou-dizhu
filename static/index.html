@@ -41,7 +41,12 @@
             </div>
           </div>
           <p class="or" id="orText">or</p>
-          <button type="button" class="btn main wide" id="createBtn">Create a game</button>
+          <div class="create" id="createBox">
+            <div class="opt-t" id="moneyH">Play money</div>
+            <p class="note" id="moneyNote"></p>
+            <div class="seg" id="moneySeg" role="group" aria-labelledby="moneyH" aria-describedby="moneyNote"></div>
+            <button type="button" class="btn main wide" id="createBtn">Create a game</button>
+          </div>
         </div>
       </form>
       <p class="status" id="homeStatus" role="status"></p>
@@ -88,6 +93,7 @@
   </header>
   <section class="opp left" id="oppL"></section>
   <section class="opp right" id="oppR"></section>
+  <div class="pile" id="pile" role="img"></div>
   <div class="zone left" id="zoneL"></div>
   <div class="zone right" id="zoneR"></div>
   <div class="zone me" id="zoneM"></div>
@@ -105,6 +111,7 @@
     <p class="note">A friend can use this code to take over a bot's seat.</p>
     <button type="button" class="btn line wide" data-share>Share invite link</button>
     <button type="button" class="btn line wide" data-open="rules">Rules</button>
+    <button type="button" class="btn line wide" id="soundBtn"></button>
     <button type="button" class="btn danger wide" data-leave>Leave game</button>
   </div>
 </dialog>

@@ -18,6 +18,8 @@
   }
   const setOff = (b, off) => b.setAttribute('aria-disabled', off ? 'true' : 'false');
   const signed = n => (n > 0 ? '+' + n : n < 0 ? '\u2212' + -n : '0');
+  const cash = c => '$' + (Math.abs(c) / 100).toFixed(2);
+  const signedCash = c => (c > 0 ? '+' : c < 0 ? '\u2212' : '') + cash(c);
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
 
   const store = {
@@ -90,7 +92,7 @@
   }
 
   const KIND = {
-    single: 'Single', pair: 'Pair', pair_chain: 'Chained pairs', straight: 'Straight', trio: 'Three of a kind',
+    single: 'Single', pair: 'Pair', pair_chain: 'Chained pairs', straight: 'Straight',
     trio_single: 'Three with one', trio_pair: 'Three with a pair', airplane: 'Airplane',
     airplane_singles: 'Airplane with singles', airplane_pairs: 'Airplane with pairs', bomb: 'Bomb', rocket: 'Nuke',
   };
@@ -126,6 +128,54 @@
     });
     return box;
   }
+
+  /* ---------- sounds: made on the spot, so there are no files to load ---------- */
+  let audio = null, noise = null, soundOn = store.get('ddz.sound') !== false;
+  function unlock() { // browsers only allow sound after a tap
+    if (!soundOn) return;
+    try {
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        noise = audio.createBuffer(1, audio.sampleRate * 0.2, audio.sampleRate);
+        const d = noise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      if (audio.state !== 'running') audio.resume().catch(() => {});
+    } catch { audio = null; }
+  }
+  for (const t of ['click', 'touchend', 'keydown']) document.addEventListener(t, unlock, { capture: true, passive: true });
+  function hiss(at, freq, q, length, level) {
+    const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain();
+    s.buffer = noise; f.type = 'bandpass'; f.frequency.value = freq * (0.9 + Math.random() * 0.2); f.Q.value = q;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(level, at + length * 0.15);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    s.connect(f).connect(g).connect(audio.destination);
+    s.start(at, Math.random() * 0.05, length);
+  }
+  function thud(at, freq, length, level) {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.setValueAtTime(freq, at);
+    o.frequency.exponentialRampToValueAtTime(freq / 2, at + length);
+    g.gain.setValueAtTime(level, at);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    o.connect(g).connect(audio.destination);
+    o.start(at); o.stop(at + length);
+  }
+  function sound(what, n) {
+    if (!soundOn || !audio || audio.state !== 'running') return;
+    const t = audio.currentTime + 0.01;
+    if (what === 'deal') for (let i = 0; i < n; i++) hiss(t + i * 0.07, 3200, 0.8, 0.06, 0.22);
+    if (what === 'play') for (let i = 0; i < Math.min(n, 6); i++) { hiss(t + i * 0.05, 1900, 0.7, 0.07, 0.5); thud(t + i * 0.05, 170, 0.07, 0.3); }
+    if (what === 'bomb') { hiss(t, 500, 0.5, 0.19, 0.8); thud(t, 110, 0.45, 0.7); }
+  }
+  function paintSound() { $('soundBtn').textContent = soundOn ? 'Turn sound off' : 'Turn sound on'; }
+  $('soundBtn').addEventListener('click', () => {
+    soundOn = !soundOn;
+    store.set('ddz.sound', soundOn);
+    paintSound(); unlock(); sound('play', 1);
+  });
+  paintSound();
 
   /* ---------- app state ---------- */
   let session = store.get('ddz.session');   // {room, token, seat}
@@ -298,7 +348,7 @@
     $('codeIn').value = code || '';
     $('nameIn').value = store.get('ddz.name') || $('nameIn').value || '';
     $('home').classList.toggle('invited', !!code);
-    const join = $('codeIn').closest('.join-row').parentNode, or = $('orText'), create = $('createBtn');
+    const join = $('codeIn').closest('.join-row').parentNode, or = $('orText'), create = $('createBox');
     join.parentNode.append(...(code ? [join, or, create] : [create, or, join])); // main choice first
     $('resumeBtn').hidden = true;
     homeBusy(false, message || '');
@@ -314,9 +364,18 @@
     store.set('ddz.name', n);
     return n;
   }
+  const MONEY = [0, 5, 10, 20, 50, 100];
+  const rate = v => (!v ? 'Off' : v < 100 ? v + '¢' : '$' + v / 100);
+  let homeCents = MONEY.includes(store.get('ddz.cents')) ? store.get('ddz.cents') : 0;
+  function paintMoney() {
+    $('moneyNote').textContent = homeCents ? '1 point = ' + rate(homeCents) + '. Pretend money, just for keeping count.' : 'Turn points into pretend money by choosing what 1 point is worth.';
+    [...$('moneySeg').children].forEach((b, i) => b.setAttribute('aria-pressed', MONEY[i] === homeCents ? 'true' : 'false'));
+  }
+  $('moneySeg').append(...MONEY.map(v => button('seg-b', rate(v), () => { homeCents = v; store.set('ddz.cents', v); paintMoney(); })));
+  paintMoney();
   $('createBtn').addEventListener('click', () => {
     const name = takeName();
-    if (name) { homeBusy(true, 'Creating your game…'); connect({ t: 'create', name }); }
+    if (name) { homeBusy(true, 'Creating your game…'); connect({ t: 'create', name, options: { point_cents: homeCents } }); }
   });
   $('homeForm').addEventListener('submit', e => {
     e.preventDefault();
@@ -370,7 +429,7 @@
   $('startBtn').addEventListener('click', () => { if ($('startBtn').getAttribute('aria-disabled') !== 'true') send({ t: 'start' }); });
 
   const OPTS = [
-    ['airplanes', 'Airplanes', 'Two or more triples in a row, like 333 444, with or without kickers.'],
+    ['airplanes', 'Airplanes', 'Three or more triples in a row, like 333 444 555, with or without kickers.'],
     ['ace_high_straight', 'Ace-high straights', 'Also allow 10-J-Q-K-A. Ace is always allowed low, as in A-2-3-4-5.'],
     ['spring', 'Spring bonus', 'Double the stake when the losing side hardly got to play.'],
   ];
@@ -401,20 +460,24 @@
         row.append(info, b);
         box.append(row);
       }
-      const row = el('div', 'opt col'), info = el('div');
-      info.append(el('div', 'opt-t', 'Turn timer'), el('div', 'note', 'When time runs out, the game passes or plays for you.'));
-      const seg = el('div', 'seg');
-      seg.setAttribute('role', 'group');
-      seg.setAttribute('aria-label', 'Turn timer');
-      for (const v of [0, 30, 60, 90]) {
-        const b = button('seg-b', v ? v + ' s' : 'Off', () => change('turn_seconds', v));
-        b.dataset.key = 'ts' + v;
-        b.setAttribute('aria-pressed', o.turn_seconds === v ? 'true' : 'false');
-        setOff(b, !host);
-        seg.append(b);
-      }
-      row.append(info, seg);
-      box.append(row);
+      const choice = (k, title, text, values, label) => {
+        const row = el('div', 'opt col'), info = el('div');
+        info.append(el('div', 'opt-t', title), el('div', 'note', text));
+        const seg = el('div', 'seg');
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', title);
+        for (const v of values) {
+          const b = button('seg-b', label(v), () => change(k, v));
+          b.dataset.key = k + v;
+          b.setAttribute('aria-pressed', o[k] === v ? 'true' : 'false');
+          setOff(b, !host);
+          seg.append(b);
+        }
+        row.append(info, seg);
+        box.append(row);
+      };
+      choice('point_cents', 'Play money', 'What 1 point is worth in pretend money. Rounds already played keep their value.', MONEY, rate);
+      choice('turn_seconds', 'Turn timer', 'When time runs out, the game passes or plays for you.', [0, 30, 60, 90], v => (v ? v + ' s' : 'Off'));
       if (focused) { const f = box.querySelector('[data-key="' + focused + '"]'); if (f) f.focus(); }
     });
   }
@@ -463,24 +526,27 @@
     $('menuCode').textContent = state.room;
     if (!game || game.phase === 'idle') { resultShown = null; $('result').hidden = true; show('lobby'); renderLobby(); return; }
     show('table');
-    renderBar(); renderOpponents(); renderMe(); renderActions(); renderHand(); renderZones(); renderResult(); tick();
+    renderBar(); renderOpponents(); renderMe(); renderActions(); renderHand(); renderZones(); renderPile(); renderResult(); tick();
   }
 
   function announce(e) {
     const who = typeof e.seat === 'number' ? nameOf(e.seat) : '', mine = e.seat === me();
     const cards = e.cards || [];
     switch (e.type) {
-      case 'deal': selected.clear(); fresh.clear(); say('Cards dealt. ' + (mine ? 'You bid first.' : who + ' bids first.')); break;
-      case 'redeal': selected.clear(); banner('Everyone passed. Dealing again.'); break;
+      case 'deal': sound('deal', 17); selected.clear(); fresh.clear(); say('Cards dealt. ' + (mine ? 'You bid first.' : who + ' bids first.')); break;
       case 'bid': banner(e.value ? who + (mine ? ' bid ' : ' bids ') + e.value : who + (mine ? ' passed' : ' passes'), '', 900); break;
       case 'landlord':
-        banner(mine ? 'You are the landlord' : who + ' is the landlord', 'gold');
+        sound('deal', 3);
+        if (e.random) banner('Nobody bid. ' + (mine ? 'You were' : who + ' was') + ' drawn as landlord', 'gold', 2800);
+        else banner(mine ? 'You are the landlord' : who + ' is the landlord', 'gold');
         if (mine && game && game.bottom) {
           fresh.clear(); game.bottom.forEach(c => fresh.add(c));
           setTimeout(() => { fresh.clear(); handEls.forEach(b => b.classList.remove('fresh')); }, 5000);
         }
         break;
       case 'play':
+        sound('play', cards.length);
+        if (e.kind === 'bomb' || e.kind === 'rocket') sound('bomb');
         if (e.kind === 'bomb') banner('Bomb! Stake ×2', 'hot');
         if (e.kind === 'rocket') banner('Nuke! Stake ×2', 'hot');
         say(who + ' played ' + (KIND[e.kind] || '').toLowerCase() + ': ' + cards.map(cardName).join(', '));
@@ -509,6 +575,7 @@
     }
   }
 
+  const moneyOn = () => !!(state.options && state.options.point_cents && game.money);
   const roleOf = s => (typeof game.landlord !== 'number' ? '' : game.landlord === s ? 'Landlord' : 'Farmer');
   function roleTag(s) {
     const r = roleOf(s);
@@ -534,9 +601,11 @@
       const info = el('div', 'opp-i'), meta = el('div', 'meta'), r = roleTag(s);
       if (r) meta.append(r);
       meta.append(el('span', 'score', signed(game.scores[s])));
-      const line = el('div', 'st', !p.bot && p.connected === false ? 'Offline' : turn ? (game.phase === 'bidding' ? 'Bidding' : 'Thinking') : '');
+      const line = el('div', 'st', !p.bot && p.connected === false ? 'Offline' : turn ? (game.phase === 'bidding' ? 'Bidding' : 'Their turn') : '');
       line.append(clock(s));
-      info.append(el('div', 'nm', p.name), meta, line);
+      info.append(el('div', 'nm', p.name), meta);
+      if (moneyOn()) info.append(el('div', 'opp-cash', signedCash(game.money[s])));
+      info.append(line);
       box.replaceChildren(stack, info);
       if (bubbles[s]) box.append(bubble(s));
     }
@@ -561,16 +630,54 @@
     }
   }
 
+  /* The discard pile: every card played this round, dropped a little untidily.
+     Plays still lying in front of a player join it when they are replaced or the trick ends. */
+  const rnd = n => { const x = Math.sin(n * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+  const spread = (n, size) => (rnd(n) + rnd(n + 0.37) - 1) * size; // mostly near the middle
+  let pileKey = '', pileSeen = 0;
+  function renderPile() {
+    const box = $('pile'), shown = new Set();
+    (game.last_actions || []).forEach(a => a && a.cards && a.cards.forEach(c => shown.add(c)));
+    if (game.table) game.table.cards.forEach(c => shown.add(c));
+    const plays = (game.pile || []).map((p, i) => ({ ...p, i })).filter(p => !shown.has(p.cards[0]));
+    const W = box.clientWidth, H = box.clientHeight, count = plays.reduce((n, p) => n + p.cards.length, 0);
+    const key = [game.round, W, H, plays.map(p => p.i).join()].join('|');
+    if (key === pileKey) return;
+    pileKey = key;
+    const h = Math.max(38, Math.min(76, (H || 120) * 0.4)), w = h * 0.72;
+    box.style.setProperty('--w', w + 'px');
+    box.style.setProperty('--h', h + 'px');
+    box.setAttribute('aria-label', count ? 'Pile of ' + plural(count, 'played card') : 'No cards in the pile yet');
+    const reachX = Math.min(w * 1.7, W * 0.2), reachY = Math.max(0, Math.min(h * 0.75, (H - h) / 2 - 8));
+    const newest = plays.length ? plays[plays.length - 1].i : -1;
+    box.replaceChildren();
+    for (const p of plays) {
+      const seed = game.round * 97 + p.i * 13, tilt = spread(seed, 24), gx = spread(seed + 1, reachX), gy = spread(seed + 2, reachY);
+      const step = Math.min(w * 0.3, w * 1.7 / p.cards.length), turn = tilt * Math.PI / 180;
+      displayOrder(p.cards, p.kind).forEach((c, j) => {
+        const along = (j - (p.cards.length - 1) / 2) * step, k = seed + 3 + j * 1.7, f = face(c);
+        f.style.left = 'calc(50% + ' + (gx + along * Math.cos(turn) + spread(k, 5) - w / 2).toFixed(1) + 'px)';
+        f.style.top = 'calc(50% + ' + (gy + along * Math.sin(turn) + spread(k + 0.5, 7) - h / 2).toFixed(1) + 'px)';
+        f.style.rotate = (tilt + spread(k + 0.9, 11)).toFixed(1) + 'deg';
+        if (p.i > pileSeen && p.i <= newest) f.classList.add('drop');
+        box.append(f);
+      });
+    }
+    pileSeen = newest;
+  }
+
   function renderMe() {
     const bar = $('mebar'), p = playerAt(me()) || {};
     const mine = game.turn === me() && game.phase !== 'round_over';
     bar.classList.toggle('turn', mine);
+    $('table').classList.toggle('my-turn', mine);
+    $('table').classList.toggle('their-turn', !mine && game.phase !== 'round_over');
     const left = el('div', 'me-l'), r = roleTag(me());
     left.append(el('span', 'nm', p.name || 'You'));
     if (r) left.append(r);
     left.append(el('span', 'score', signed(game.scores[me()])));
-    const right = el('div', 'me-r', game.phase === 'round_over' ? 'Round over' : !mine ? 'Waiting'
-      : game.phase === 'bidding' ? 'Your bid' : game.table ? 'Your turn' : 'Your lead');
+    if (moneyOn()) left.append(el('span', 'cash', signedCash(game.money[me()])));
+    const right = el('div', 'me-r', game.phase === 'round_over' ? 'Round over' : !mine ? nameOf(game.turn) + '\u2019s turn' : 'Your turn');
     right.append(clock(me()));
     bar.replaceChildren(left, right);
     if (bubbles[me()]) bar.append(bubble(me()));
@@ -742,7 +849,7 @@
     const scroll = old ? old.scrollTop : 0;
     const h = el('h2', '', landlordWon ? 'Landlord wins' : 'Farmers win');
     h.id = 'resTitle'; h.tabIndex = -1; h.dataset.act = 'title';
-    const why = ['bid ' + game.highest_bid];
+    const why = [game.bids.some(Boolean) ? 'bid ' + game.highest_bid : 'nobody bid, so ' + game.highest_bid];
     if (r.bombs) why.push(plural(r.bombs, 'bomb') + ' ×' + 2 ** r.bombs);
     if (r.spring) why.push('spring ×2');
     body.append(h, el('p', 'res-sub', (iWon ? 'Your side won. ' : 'Your side lost. ') + nameOf(r.winner_seat) + ' went out first.'),
@@ -752,6 +859,12 @@
       const row = el('div', 'res-row'), top = el('div', 'res-top');
       top.append(el('span', 'nm', (playerAt(s) || {}).name || 'Open seat'), roleTag(s) || '',
         el('strong', 'delta ' + (r.deltas[s] > 0 ? 'up' : 'down'), signed(r.deltas[s])), el('span', 'total', 'Total ' + signed(game.scores[s])));
+      if (moneyOn()) {
+        const line = el('div', 'res-cash');
+        if (r.point_cents) line.append(el('strong', '', signedCash(r.deltas[s] * r.point_cents)), ' this round, ');
+        line.append('total ' + signedCash(game.money[s]));
+        top.append(line);
+      }
       const cards = (r.hands && r.hands[s]) || [];
       row.append(top, cards.length ? fan(cards, width, m, 'Cards left') : el('p', 'note', 'No cards left'));
       body.append(row);
@@ -911,7 +1024,7 @@
       'Take turns to bid 2, 4, 8, 16, 32, 64 or 128. A bid must beat the highest so far, and you can skip steps.',
       'Keep raising for as long as you like. If you pass, you are out of the bidding until the next deal. It ends when everyone else has passed, or at once on a bid of 128.',
       'The highest bidder is the landlord, takes the three bottom cards, which everyone can then see, and leads.',
-      'If everyone passes, the cards are dealt again.']);
+      'If nobody bids, one of the three players is drawn at random to be the landlord, with a stake of 2.']);
     h('Taking turns');
     ul(['Beat the last play with the same kind of combination, the same number of cards and a higher rank. Otherwise pass.',
       'When two players in a row pass, the last player to play leads anything they like. The leader cannot pass.',
@@ -924,8 +1037,7 @@
       ['Pair', 'Two cards of the same rank. Two jokers are not a pair.', '8H 8C'],
       ['Chained pairs', 'Three or more pairs in a row, from 3 up to ace. No 2s and no jokers.', '4S 4D 5H 5C 6S 6H'],
       ['Straight', 'Five or more cards in a row, any suits, running ace to king. Ace is low, so A-2-3-4-5 is the lowest and 9-10-J-Q-K is the highest five-card straight. 2s are allowed, jokers are not, and it cannot wrap round. Only a higher straight of the same length beats it.', 'AS 2H 3C 4D 5S'],
-      ['Three of a kind', 'Three cards of the same rank.', '7S 7H 7C'],
-      ['Three with one', 'Three of a kind plus any one card of another rank. It can be a joker.', '7S 7H 7C 3D'],
+      ['Three with one', 'Three of a kind plus any one card of another rank. It can be a joker. Three of a kind cannot be played on its own.', '7S 7H 7C 3D'],
       ['Three with a pair', 'Three of a kind plus a pair of another rank.', '7S 7H 7C 3D 3S'],
       ['Bomb', 'Four cards of the same rank and nothing else. There is no four with two.', '6S 6H 6C 6D'],
       ['Nuke', 'Both jokers. Nothing beats it.', 'RJ BJ'],
@@ -937,9 +1049,10 @@
     p('On your turn you can play a bomb or the nuke on any combination. A higher bomb beats a lower one, and the nuke beats everything. Each one played doubles the stake.');
     h('Scoring');
     p('The stake is the winning bid, doubled for every bomb or nuke played. The landlord wins or loses twice the stake. Each farmer wins or loses the stake once.');
+    p('With play money on, every point is also counted as pretend money for as long as the room is running. ' + (o ? (o.point_cents ? 'At this table 1 point is ' + rate(o.point_cents) + '.' : 'Off at this table.') : 'The host picks the value.'));
     h('Table options');
     defs([
-      ['Airplanes', 'Two or more triples in a row, from 3 up to ace. Play them alone, with one single each, or with one pair each. Kickers cannot share a rank with any of the triples. Single kickers may match each other, but not both jokers together. Pairs must be of different ranks.' + onOff('airplanes', 'Normally on.'), '3S 3H 3C 4S 4H 4D 9C KD'],
+      ['Airplanes', 'Three or more triples in a row, from 3 up to ace. Two in a row is not enough. Play them alone, with one single each, or with one pair each. Kickers cannot share a rank with any of the triples. Single kickers may match each other, but not both jokers together. Pairs must be of different ranks.' + onOff('airplanes', 'Normally on.'), '3S 3H 3C 4S 4H 4D 5S 5H 5C 9C JD KD'],
       ['Ace-high straights', 'Ace can also go above king, so 10-J-Q-K-A is allowed.' + onOff('ace_high_straight', 'Normally off.')],
       ['Spring', 'The stake doubles again if the landlord wins before either farmer plays a card, or the farmers win after the landlord played only once.' + onOff('spring', 'Normally on.')],
       ['Turn timer', 'If time runs out, you pass. If you have to lead, the game plays for you. ' + (o ? (o.turn_seconds ? o.turn_seconds + ' seconds at this table.' : 'Off at this table.') : 'Normally 60 seconds.')],
