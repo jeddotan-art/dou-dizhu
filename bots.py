@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from engine import (ACE, BIDS, BIG_JOKER, CARD_RANK, SMALL_JOKER, TWO, _opt, beats, classify,
+from engine import (ACE, BIDS, BIG_JOKER, CARD_RANK, MIN_TRIOS, SMALL_JOKER, TWO, _opt, beats, classify,
                     legal_plays)
 
 NODE_BUDGET = 60  # sequence breakdowns examined per evaluation; keeps moves fast
@@ -43,6 +43,7 @@ def _loose_cost(size):
     if rocket:
         total -= 0.8
     kickers.sort(reverse=True)
+    total += 0.9 * max(0, trios - len(kickers))  # a triple with nothing to carry must be split
     return total + sum(kickers[trios:])
 
 
@@ -68,7 +69,7 @@ def _sequences(size, options):
     for run in windows(list(range(3, 15)), 2, 3):
         out.append((2, run, 0.95))
     if _opt(options, "airplanes"):
-        for run in windows(list(range(3, 15)), 3, 2):
+        for run in windows(list(range(3, 15)), 3, MIN_TRIOS):
             out.append((3, run, 0.7))
     # Prefer sequences that remove many cards.
     out.sort(key=lambda s: -s[0] * len(s[1]))

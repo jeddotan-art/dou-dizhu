@@ -6,11 +6,14 @@ from collections import Counter
 from dataclasses import dataclass
 
 BIDS = (2, 4, 8, 16, 32, 64, 128)  # the top bid ends the bidding at once
+DEFAULT_BID = 2  # the stake when nobody bids and the landlord is drawn at random
+MIN_TRIOS = 3  # house rule: the shortest airplane is 333 444 555
 DEFAULT_OPTIONS = {
     "ace_high_straight": False,
     "airplanes": True,
     "spring": True,
     "turn_seconds": 60,  # used by the server only
+    "point_cents": 0,  # play money per point, 0 = off
 }
 
 RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"]
@@ -75,7 +78,8 @@ def classify(cards, options=None):
         out.append(Combo(kind, rank, n, tuple(order)))
 
     if len(ranks) == 1:
-        add({1: "single", 2: "pair", 3: "trio", 4: "bomb"}[n], ranks[0])
+        if n != 3:  # house rule: three of a kind always needs a kicker
+            add({1: "single", 2: "pair", 4: "bomb"}[n], ranks[0])
         return out
     if ranks == [SMALL_JOKER, BIG_JOKER] and n == 2:
         add("rocket", BIG_JOKER)
@@ -110,7 +114,7 @@ def _airplanes(counts, n, add):
     trios = {r for r, c in counts.items() if c == 3 and r <= ACE}
     for kind, per in (("airplane", 3), ("airplane_singles", 4), ("airplane_pairs", 5)):
         k, extra = divmod(n, per)
-        if extra or k < 2:
+        if extra or k < MIN_TRIOS:
             continue
         for top in range(ACE, 3 + k - 2, -1):
             body = set(range(top - k + 1, top + 1))
@@ -182,9 +186,11 @@ def legal_plays(hand, last=None, options=None):
     def with_kickers(kind, body, top):
         k = len(body)
         core = [c for r in body for c in by_rank[r][:3]]
-        plain, single, pair = (("trio", "trio_single", "trio_pair") if kind == "trio" else
-                               ("airplane", "airplane_singles", "airplane_pairs"))
-        add(plain, top, core)
+        if kind == "airplane":
+            add(kind, top, core)
+            single, pair = "airplane_singles", "airplane_pairs"
+        else:
+            single, pair = "trio_single", "trio_pair"
         for name, extra in ((single, single_kickers(body, k)), (pair, pair_kickers(body, k))):
             if extra:
                 add(name, top, core + extra)
@@ -212,7 +218,7 @@ def legal_plays(hand, last=None, options=None):
         for low, high in _runs((r for r in size if size[r] >= 2 and r <= ACE), 3):
             add("pair_chain", high, [c for r in range(low, high + 1) for c in by_rank[r][:2]])
     if _opt(options, "airplanes") and (want is None or want.startswith("airplane")):
-        for low, high in _runs((r for r in size if size[r] >= 3 and r <= ACE), 2):
+        for low, high in _runs((r for r in size if size[r] >= 3 and r <= ACE), MIN_TRIOS):
             with_kickers("airplane", list(range(low, high + 1)), high)
 
     tier = {"bomb": 1, "rocket": 2}
@@ -234,6 +240,7 @@ class Game:
         self.rng = rng or random.SystemRandom()
         self.phase = "idle"
         self.scores = [0, 0, 0]
+        self.money = [0, 0, 0]  # play money in cents, added up at each round's own rate
         self.round_no = 0
         self.first_bidder = None
         self._events = []
@@ -248,6 +255,7 @@ class Game:
         self.highest_bid = 0
         self.table = None  # (seat, Combo) to beat
         self.last_actions = [None, None, None]
+        self.pile = []  # every play this round, oldest first; all of it is public
         self.passes = 0
         self.bombs = 0
         self.multiplier = 1
@@ -305,18 +313,18 @@ class Game:
         if leader is not None and (self.highest_bid == BIDS[-1] or not waiting):
             self._set_landlord(leader)
         elif not waiting:
-            self._emit("redeal")
-            self._deal()
+            self.highest_bid = DEFAULT_BID
+            self._set_landlord(self.rng.randrange(3), drawn=True)
         else:
             self.turn = waiting[0]
 
-    def _set_landlord(self, seat):
+    def _set_landlord(self, seat, drawn=False):
         self.landlord = seat
         self.hands[seat] = sort_hand(self.hands[seat] + self.bottom)
         self.phase = "playing"
         self.turn = seat
         self.last_actions = [None, None, None]
-        self._emit("landlord", seat=seat, value=self.highest_bid, cards=list(self.bottom))
+        self._emit("landlord", seat=seat, value=self.highest_bid, cards=list(self.bottom), random=drawn)
 
     def play(self, seat, cards):
         self._check_turn(seat, "playing")
@@ -351,6 +359,7 @@ class Game:
             self.bombs += 1
             self.multiplier *= 2
         self.last_actions[seat] = {"type": "play", "cards": list(combo.cards), "kind": combo.kind}
+        self.pile.append({"seat": seat, "cards": list(combo.cards), "kind": combo.kind})
         self._emit("play", seat=seat, cards=list(combo.cards), kind=combo.kind)
         if self.hands[seat]:
             self.turn = (seat + 1) % 3
@@ -385,12 +394,14 @@ class Game:
         sign = 1 if landlord_won else -1
         deltas = [sign * 2 * stake if s == self.landlord else -sign * stake for s in range(3)]
         self.scores = [a + b for a, b in zip(self.scores, deltas)]
+        cents = _opt(self.options, "point_cents")
+        self.money = [a + b * cents for a, b in zip(self.money, deltas)]
         self.phase = "round_over"
         self.turn = None
         self.result = {
             "winner_side": "landlord" if landlord_won else "farmers",
             "winner_seat": winner, "deltas": deltas, "stake": stake,
-            "bombs": self.bombs, "spring": spring,
+            "bombs": self.bombs, "spring": spring, "point_cents": cents,
         }
         self._emit("round_over", seat=winner, value=stake)
 
@@ -413,10 +424,10 @@ class Game:
             "hand": list(self.hands[seat]), "counts": [len(h) for h in self.hands],
             "bids": list(self.bids), "highest_bid": self.highest_bid, "landlord": self.landlord,
             "bottom": None if self.landlord is None else list(self.bottom),
-            "table": table,
+            "table": table, "pile": [{**p, "cards": list(p["cards"])} for p in self.pile],
             "last_actions": [a and {**a, **({"cards": list(a["cards"])} if "cards" in a else {})}
                              for a in self.last_actions],
             "can_pass": self.phase == "playing" and self.turn == seat and self.table is not None,
             "multiplier": self.multiplier, "stake": self.highest_bid * self.multiplier,
-            "scores": list(self.scores), "result": result,
+            "scores": list(self.scores), "money": list(self.money), "result": result,
         }

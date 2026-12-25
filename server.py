@@ -44,6 +44,7 @@ PING_TIMEOUT = 15.0
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ"  # no I, L, O
 TURN_CHOICES = (0, 30, 60, 90)
+POINT_CHOICES = (0, 5, 10, 20, 50, 100)  # play money per point, in cents
 BOT_NAMES = ("Bot Ming", "Bot Lan", "Bot Hua")
 CLOSE_REPLACED = 4001
 
@@ -79,6 +80,20 @@ class UserError(Exception):
     def __init__(self, message, code="other"):
         super().__init__(message)
         self.code = code
+
+
+def check_options(given):
+    if not isinstance(given, dict):
+        raise UserError("Those options are not valid.")
+    choices = {"turn_seconds": TURN_CHOICES, "point_cents": POINT_CHOICES}
+    for key, value in given.items():
+        if key in choices:
+            ok = type(value) is int and value in choices[key]
+        else:
+            ok = key in engine.DEFAULT_OPTIONS and type(value) is bool
+        if not ok:
+            raise UserError("Those options are not valid.")
+    return given
 
 
 def clean_text(value, limit):
@@ -370,7 +385,7 @@ class Room:
 
 def public_event(event):
     """Whitelist event fields, so an event can never expose a hidden hand."""
-    out = {k: event[k] for k in ("type", "seat", "value", "kind") if k in event}
+    out = {k: event[k] for k in ("type", "seat", "value", "kind", "random") if k in event}
     if event.get("type") in ("play", "landlord") and "cards" in event:
         out["cards"] = event["cards"]
     return out
@@ -474,11 +489,13 @@ class App:
             raise UserError("You are already in a room.")
         if len(self.rooms) >= MAX_ROOMS:
             raise UserError("The server is full, please try again later.")
+        options = check_options(msg.get("options", {}))
         while True:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(5))
             if code not in self.rooms:
                 break
         room = self.rooms[code] = Room(self, code)
+        room.options.update(options)
         room.seat_player(client, clean_text(msg.get("name"), 16))
         room.commit()
 
@@ -535,17 +552,7 @@ class App:
 
     def do_options(self, client, msg):
         room = self.as_host(client)
-        given = msg.get("options")
-        if not isinstance(given, dict):
-            raise UserError("Those options are not valid.")
-        for key, value in given.items():
-            if key == "turn_seconds":
-                ok = type(value) is int and value in TURN_CHOICES
-            else:
-                ok = key in engine.DEFAULT_OPTIONS and type(value) is bool
-            if not ok:
-                raise UserError("Those options are not valid.")
-        room.options = {**room.options, **given}
+        room.options = {**room.options, **check_options(msg.get("options"))}
         room.commit()
 
     def do_start(self, client, msg):

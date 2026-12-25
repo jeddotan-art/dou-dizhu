@@ -17,6 +17,11 @@ Open http://localhost:8000. Phones on the same Wi-Fi can use http://<this comput
    - Health check path (under Advanced): `/healthz`
 4. Deploy, then open the `https://....onrender.com` address and share it with your friends.
 
+## Update the live game
+1. In the GitHub repository choose Add file > Upload files, drag in everything from this folder again (including `static`), and click Commit changes. Files with the same names are replaced.
+2. Render deploys the new version by itself. If it does not, choose Manual Deploy > Deploy latest commit.
+Updating restarts the server, which closes any open rooms, so do it between games.
+
 The free server sleeps after 15 minutes with nobody connected and takes about a minute to wake.
 Rooms and scores are kept in memory, so they are lost when the server sleeps or restarts.
 
